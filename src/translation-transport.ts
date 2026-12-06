@@ -16,6 +16,9 @@ async function pause(ms: number, signal: AbortSignal) {
 // limit instead of relying on 429 retries alone.
 const WINDOW_MS = 60_000;
 const WINDOW_REQUESTS = 28;
+// Once the window is full, queued requests start one at a time at this pace
+// (with a small margin) instead of all together when the window frees up.
+const QUEUED_SPACING_MS = Math.ceil(WINDOW_MS / WINDOW_REQUESTS) + 100;
 const starts = new Map<string, number[]>();
 
 // Returns a promise only when a wait is needed, so a free slot sends at once.
@@ -25,14 +28,18 @@ function waitForSlot(path: string, signal: AbortSignal): Promise<void> | undefin
   const window = (starts.get(path) || []).filter(time => time > now - WINDOW_MS);
   // Reserve synchronously so concurrent callers never take the same slot.
   // Start times stay in order, so the window holds at most WINDOW_REQUESTS starts.
-  const startAt = Math.max(now, window.at(-1) ?? now,
+  const last = window.at(-1);
+  let startAt = Math.max(now, last ?? now,
     window.length < WINDOW_REQUESTS ? now : window[window.length - WINDOW_REQUESTS] + WINDOW_MS);
+  // A queued request never shares its start time with the one before it.
+  if (startAt > now && last !== undefined) startAt = Math.max(startAt, last + QUEUED_SPACING_MS);
   window.push(startAt);
   starts.set(path, window);
   if (startAt <= now) return;
   return pause(startAt - now, signal).catch(error => {
-    const index = window.indexOf(startAt);
-    if (index >= 0) window.splice(index, 1);
+    const current = starts.get(path) || [];
+    const index = current.indexOf(startAt);
+    if (index >= 0) current.splice(index, 1);
     throw error;
   });
 }

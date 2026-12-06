@@ -59,6 +59,23 @@ describe('translation pacing', () => {
     expect(fetch).toHaveBeenCalledTimes(29);
   });
 
+  it('spaces queued requests instead of releasing them together, keeping any minute under 30', async () => {
+    const signal = new AbortController().signal;
+    const startedAt: number[] = [];
+    vi.mocked(fetch).mockImplementation(async (_url, init) => {
+      startedAt.push(Date.now());
+      return Response.json({ translations: [JSON.parse(String(init!.body)).text] });
+    });
+    const all = Promise.all(Array.from({ length: 70 }, (_, i) => requestTranslations({ text: `t${i}` }, '', signal)));
+    await vi.advanceTimersByTimeAsync(300_000);
+    await all;
+    expect(startedAt).toHaveLength(70);
+    expect(new Set(startedAt.slice(28)).size).toBe(42);
+    for (const time of startedAt) {
+      expect(startedAt.filter(other => other >= time && other < time + 60_000).length).toBeLessThanOrEqual(28);
+    }
+  });
+
   it('paces each endpoint separately', async () => {
     const signal = new AbortController().signal;
     for (let i = 0; i < 28; i++) await requestTranslations({ text: `t${i}` }, '', signal);
