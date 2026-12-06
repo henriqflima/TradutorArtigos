@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { resetTranslationPacing } from '../src/translation-transport';
 import translateText from '../netlify/functions/translate-text';
 import { readBounded } from '../netlify/functions/_shared/http';
 import { translateStructured, type TranslationState } from '../src/structured-translation';
@@ -33,6 +34,7 @@ const options = { source: 'EN', target: 'PT-BR', code: 'access' };
 let provider: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
+  resetTranslationPacing();
   provider = vi.fn();
   const settings: Record<string, string> = { LANGUAGE_API_KEY: 'test-language-key',
     LANGUAGE_API_URL: 'https://processing.test/v1/responses', TRANSLATION_MODEL: 'translation-model' };
@@ -362,7 +364,8 @@ describe('structured translation', () => {
     await expect(translateStructured(document, options, cache, message => {
       if (message.startsWith('4 de ')) controller.abort();
     }, controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
-    expect(provider).toHaveBeenCalledTimes(1);
+    // Batches run three at a time; the ones in flight are discarded after the cancel.
+    expect(provider).toHaveBeenCalledTimes(3);
     expect(Object.keys(cache.completed)).toHaveLength(4);
   });
 
@@ -419,7 +422,7 @@ describe('Translation text proxy', () => {
     expect(init.redirect).toBe('error');
     expect(init.headers.Authorization).toBe('Bearer test-language-key');
     const body = JSON.parse(init.body);
-    expect(body).toMatchObject({ model: 'translation-model', store: false, reasoning: { effort: 'medium' }, max_output_tokens: 16_384,
+    expect(body).toMatchObject({ model: 'translation-model', store: false, reasoning: { effort: 'low' }, max_output_tokens: 16_384,
       text: { format: { type: 'json_schema', name: 'document_translation', strict: true } } });
     expect(body.text.format.schema.additionalProperties).toBe(false);
     expect(body.text.format.schema.properties.translations.items.properties.id.enum).toEqual(['b1']);
@@ -591,5 +594,25 @@ describe('Translation text proxy', () => {
     expect(result.error).not.toContain('private');
     expect(cancelled).toHaveBeenCalledTimes(1);
     expect(provider).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('parallel structured translation', () => {
+  it('keeps at most three batches in flight and stores every block', async () => {
+    resetTranslationPacing();
+    let active = 0, peak = 0;
+    provider.mockImplementation(async (_url: string, init: RequestInit) => {
+      active++; peak = Math.max(peak, active);
+      await new Promise(resolve => setTimeout(resolve, 5));
+      active--;
+      return Response.json({ translations: JSON.parse(String(init.body)).text });
+    });
+    const document = fixture();
+    for (let index = 0; index < 20; index++) document.blocks.push(paragraph(`parallel-${index}`, `Parallel paragraph ${index}.`));
+    const cache = state();
+    await translateStructured(document, options, cache, () => {}, abort().signal);
+    expect(peak).toBe(3);
+    expect(provider.mock.calls.length).toBeGreaterThan(3);
+    expect(Object.keys(cache.completed).length).toBeGreaterThanOrEqual(20);
   });
 });

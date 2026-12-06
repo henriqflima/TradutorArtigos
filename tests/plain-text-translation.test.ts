@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { resetTranslationPacing } from '../src/translation-transport';
 import { translatePlainText, type PlainTextState } from '../src/plain-text-translation';
 import { splitPlainText } from '../src/plain-text';
 
@@ -6,7 +7,7 @@ const options = { source: 'EN', target: 'PT-BR', code: 'private' };
 const state = (): PlainTextState => ({ completed: [] });
 const provider = vi.fn();
 const identity = (_url: string, init: RequestInit) => Response.json({ translations: [JSON.parse(String(init.body)).text] });
-beforeEach(() => { vi.stubGlobal('fetch', provider); provider.mockReset(); provider.mockImplementation(identity); });
+beforeEach(() => { resetTranslationPacing(); vi.stubGlobal('fetch', provider); provider.mockReset(); provider.mockImplementation(identity); });
 afterEach(() => vi.unstubAllGlobals());
 
 describe('plain text translation flow', () => {
@@ -55,7 +56,8 @@ describe('plain text translation flow', () => {
     await expect(translatePlainText(text, options, cache, progress => {
       if (progress.completed === 1) abort.abort();
     }, abort.signal)).rejects.toMatchObject({ name: 'AbortError' });
-    expect(provider).toHaveBeenCalledTimes(1);
+    // Chunks run three at a time: those already in flight are discarded, not stored.
+    expect(provider).toHaveBeenCalledTimes(Math.min(3, splitPlainText(text).length));
     expect(cache.completed).toHaveLength(1);
     provider.mockClear();
     expect(await translatePlainText(text, options, cache, () => {}, new AbortController().signal)).toBe(text);

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { resetTranslationPacing } from '../src/translation-transport';
 import { translateStructured, type TranslationState } from '../src/structured-translation';
 import type { StructuredDocument } from '../src/structured-document';
 
@@ -23,6 +24,7 @@ function success(init: RequestInit) {
 let fetchMock: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
+  resetTranslationPacing();
   fetchMock = vi.fn();
   vi.stubGlobal('fetch', fetchMock);
 });
@@ -147,6 +149,8 @@ describe('translation transport errors', () => {
     expect(completedIds.length).toBeLessThan(source.blocks.length);
     const completedXmlIds = new Set(completedIds.map(id => `b${source.blocks.findIndex(block => block.id === id)}`));
     const resumedXmlIds: string[] = [];
+    // The resume would otherwise wait for the pacer's one-minute window.
+    resetTranslationPacing();
     fetchMock.mockImplementation((_url: string, init: RequestInit) => {
       const body = JSON.parse(String(init.body));
       resumedXmlIds.push(...body.text.map((xml: string) => xml.match(/^<p id="([^"]+)"/)![1]));
