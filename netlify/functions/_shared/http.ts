@@ -1,3 +1,5 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
+
 export type ProviderErrorDetails = {
   provider: 'ocr';
   status: number;
@@ -45,12 +47,17 @@ export function requireProcessingService(service: Service) {
   if (!settings) throw new HttpError(503, serviceUnavailable[service]);
   return settings;
 }
+/** Compare fixed-length digests so response time does not reveal how much of the code matched. */
+function sameSecret(received: string, expected: string) {
+  const digest = (value: string) => createHash('sha256').update(value, 'utf8').digest();
+  return timingSafeEqual(digest(received), digest(expected));
+}
 export function authorize(req: Request, service: Service = 'translation') {
   if (req.method !== 'POST') throw new HttpError(405, 'Método não permitido.');
   const origin = req.headers.get('origin');
   if (origin && origin !== new URL(req.url).origin) throw new HttpError(403, 'Origem não permitida.');
   const accessCode = env('APP_ACCESS_CODE');
-  if (accessCode && req.headers.get('x-access-code') !== accessCode) throw new HttpError(401, 'O código de acesso está incorreto.');
+  if (accessCode && !sameSecret(req.headers.get('x-access-code') || '', accessCode)) throw new HttpError(401, 'O código de acesso está incorreto.');
   requireProcessingService(service);
 }
 export async function readBounded(req: Request | Response, max: number, signal?: AbortSignal) {

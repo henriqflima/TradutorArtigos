@@ -1,11 +1,15 @@
 import type { Config } from '@netlify/functions';
 import { SOURCE_LANGUAGES, TARGET_LANGUAGES } from '../../src/shared.js';
-import { validatePlainText } from '../../src/plain-text.js';
+import { TEXT_CHUNK_CHARACTERS, validatePlainText } from '../../src/plain-text.js';
 import { parseTranslationMarkup } from '../../src/translation-markup.js';
 import { HttpError, authorize, failure, headers, readBounded } from './_shared/http.js';
 import { ProviderError, translateXmlBlocks } from './_shared/translation-service.js';
 
 const FIELDS = new Set(['text', 'source_lang', 'target_lang']);
+// The interface sends pieces of about TEXT_CHUNK_CHARACTERS. Refusing much larger
+// pieces stops a direct caller from turning one request into a huge model call.
+const MAX_PIECE_CHARACTERS = TEXT_CHUNK_CHARACTERS * 4;
+const MAX_REQUEST_BYTES = 128_000;
 
 export default async (req: Request) => {
   try {
@@ -13,7 +17,7 @@ export default async (req: Request) => {
     if (req.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json') {
       throw new HttpError(400, 'Envie somente texto em JSON. Arquivos e imagens não são aceitos.');
     }
-    const bytes = await readBounded(req, 1_000_000);
+    const bytes = await readBounded(req, MAX_REQUEST_BYTES);
     let input: unknown;
     try { input = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); }
     catch { throw new HttpError(400, 'A solicitação de tradução é inválida.'); }
@@ -22,6 +26,7 @@ export default async (req: Request) => {
     if (Object.keys(data).some(key => !FIELDS.has(key))) throw new HttpError(400, 'A solicitação contém campos não permitidos. Envie somente texto e os idiomas.');
     const invalid = validatePlainText(data.text);
     if (invalid) throw new HttpError(400, invalid);
+    if ((data.text as string).length > MAX_PIECE_CHARACTERS) throw new HttpError(413, 'O trecho excede o limite por solicitação. Use a tela de tradução, que divide o texto automaticamente.');
     const source = data.source_lang;
     const target = data.target_lang;
     if (typeof target !== 'string' || !TARGET_LANGUAGES.some(([code]) => code === target) ||
