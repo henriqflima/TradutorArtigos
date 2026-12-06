@@ -12,6 +12,8 @@ type AssetKind = DocumentAsset['kind'];
 const MAX_CROP_PIXELS = 20_000_000;
 const CROP_DPI = 400;
 const PDF_SIGNATURE = '%PDF-';
+// OCR pages in flight at once; the server accepts 30 pages per minute.
+const CONCURRENT_OCR_PAGES = 3;
 const rawAnalysis = new WeakMap<StructuredDocument, Analysis>();
 const right = (box: SourceRect) => box.x + box.width;
 const bottom = (box: SourceRect) => box.y + box.height;
@@ -164,30 +166,51 @@ export async function analyzePdf(file: File, onProgress: (message: string) => vo
     if (options.ocrConfigured !== true) throw new Error('A análise de PDFs depende da configuração do serviço de reconhecimento de texto. Verifique a configuração do serviço e tente novamente.');
     ocr = createOcrClient(file, options, onProgress, signal);
     const issues: DocumentIssue[] = [];
+    // Pages are recognized a few at a time. The OCR client paces request starts
+    // for long documents and keeps each settled page cached for a resume.
+    const results: ({ layout: OcrLayout } | { error: unknown } | undefined)[] = new Array(pages.length);
+    let next = 0, done = 0, stopped = false;
+    const lane = async () => {
+      while (!stopped && next < pages.length) {
+        abortIfNeeded(signal);
+        const index = next++, page = pages[index];
+        try {
+          results[index] = { layout: layoutFromOcr(await ocr!.recognize(index + 1), page.width, page.height) };
+        } catch (error) {
+          if (signal?.aborted) throw error;
+          // Stop starting pages; those in flight finish and stay cached for the resume.
+          results[index] = { error }; stopped = true;
+        }
+        onProgress(`Reconhecendo o texto: ${++done} de ${pages.length} páginas concluídas…`);
+      }
+    };
+    onProgress(`Reconhecendo o texto: 0 de ${pages.length} páginas concluídas…`);
+    await Promise.all(Array.from({ length: Math.min(CONCURRENT_OCR_PAGES, pages.length) }, lane));
+    abortIfNeeded(signal);
+    // Report in page order. As before, every page after the first failure stays
+    // pending, so the review never shows a document with a gap in the middle.
     let failed = false;
     for (let index = 0; index < pages.length; index++) {
-      abortIfNeeded(signal);
-      const page = pages[index], number = index + 1;
-      if (failed) {
+      const page = pages[index], number = index + 1, result = results[index];
+      if (failed || !result) {
         issues.push(issue(`ocr-failed-${number}`, number, 'O OCR desta página aguarda retomada após a falha na página anterior.', 'blocking'));
         continue;
       }
-      onProgress(`Reconhecendo o texto da página ${number} de ${pages.length}…`);
-      try {
-        const recognition = layoutFromOcr(await ocr.recognize(number), page.width, page.height);
-        page.ocr = recognition;
-        issues.push(issue(`ocr-review-${number}`, number,
-          `Texto reconhecido por OCR (${recognition.confidence === null ? 'confiança não informada' : `confiança média ${Math.round(recognition.confidence)}%`}; ${recognition.lowConfidenceBlocks} blocos com baixa confiança). Confira o texto, as fórmulas e a ordem de leitura. Se desejar manter a aparência de uma fórmula, preserve-a como recorte do original.`));
-        if (!recognition.regions.length) {
-          recognition.regions = [{ index: 0, type: 'image', rect: { x: 0, y: 0, width: page.width, height: page.height }, text: '', confidence: null }];
-          issues.push(issue(`ocr-unusable-${number}`, number, 'O OCR não identificou conteúdo. A página foi preservada integralmente como imagem do original; se houver texto a traduzir, confira a legibilidade antes de continuar.'));
-        } else if (recognition.usableCharacters < 20) {
-          issues.push(issue(`ocr-sparse-${number}`, number, 'O OCR encontrou pouco texto nesta página. Confira se todo o conteúdo está representado antes de confirmar.'));
-        }
-      } catch (error) {
-        if (signal?.aborted) throw error;
+      if ('error' in result) {
         failed = true;
+        const { error } = result;
         issues.push(issue(`ocr-failed-${number}`, number, `Falha no reconhecimento de texto: ${error instanceof Error ? error.message : 'erro desconhecido'}. Retome a análise para processar as páginas pendentes.`, 'blocking'));
+        continue;
+      }
+      const recognition = result.layout;
+      page.ocr = recognition;
+      issues.push(issue(`ocr-review-${number}`, number,
+        `Texto reconhecido por OCR (${recognition.confidence === null ? 'confiança não informada' : `confiança média ${Math.round(recognition.confidence)}%`}; ${recognition.lowConfidenceBlocks} blocos com baixa confiança). Confira o texto, as fórmulas e a ordem de leitura. Se desejar manter a aparência de uma fórmula, preserve-a como recorte do original.`));
+      if (!recognition.regions.length) {
+        recognition.regions = [{ index: 0, type: 'image', rect: { x: 0, y: 0, width: page.width, height: page.height }, text: '', confidence: null }];
+        issues.push(issue(`ocr-unusable-${number}`, number, 'O OCR não identificou conteúdo. A página foi preservada integralmente como imagem do original; se houver texto a traduzir, confira a legibilidade antes de continuar.'));
+      } else if (recognition.usableCharacters < 20) {
+        issues.push(issue(`ocr-sparse-${number}`, number, 'O OCR encontrou pouco texto nesta página. Confira se todo o conteúdo está representado antes de confirmar.'));
       }
     }
     // Native metrics enrich appearance only. A scan or a parsing failure retains

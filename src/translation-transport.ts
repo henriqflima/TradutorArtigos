@@ -11,6 +11,35 @@ async function pause(ms: number, signal: AbortSignal) {
   });
 }
 
+// The translation functions accept 30 requests per minute per client. Requests
+// now run in parallel, so reserve start times in a sliding window below that
+// limit instead of relying on 429 retries alone.
+const WINDOW_MS = 60_000;
+const WINDOW_REQUESTS = 28;
+const starts = new Map<string, number[]>();
+
+// Returns a promise only when a wait is needed, so a free slot sends at once.
+function waitForSlot(path: string, signal: AbortSignal): Promise<void> | undefined {
+  abortIfNeeded(signal);
+  const now = Date.now();
+  const window = (starts.get(path) || []).filter(time => time > now - WINDOW_MS);
+  // Reserve synchronously so concurrent callers never take the same slot.
+  // Start times stay in order, so the window holds at most WINDOW_REQUESTS starts.
+  const startAt = Math.max(now, window.at(-1) ?? now,
+    window.length < WINDOW_REQUESTS ? now : window[window.length - WINDOW_REQUESTS] + WINDOW_MS);
+  window.push(startAt);
+  starts.set(path, window);
+  if (startAt <= now) return;
+  return pause(startAt - now, signal).catch(error => {
+    const index = window.indexOf(startAt);
+    if (index >= 0) window.splice(index, 1);
+    throw error;
+  });
+}
+
+/** Test hook: forget the request history used for pacing. */
+export function resetTranslationPacing() { starts.clear(); }
+
 export async function requestTranslations(body: object, code: string, signal: AbortSignal, path = '/api/translate-text'): Promise<string[]> {
   const requestReference = (response: Response) => {
     const id = response.headers.get('x-nf-request-id')?.trim() || '';
@@ -29,6 +58,8 @@ export async function requestTranslations(body: object, code: string, signal: Ab
     return headerDelay === undefined ? bodyDelay : Math.max(headerDelay, bodyDelay || 0);
   };
   for (let attempt = 0; attempt < 3; attempt++) {
+    const wait = waitForSlot(path, signal);
+    if (wait) await wait;
     abortIfNeeded(signal);
     let response: Response;
     try {

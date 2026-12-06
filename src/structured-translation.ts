@@ -1,4 +1,5 @@
 import { requestTranslations } from './translation-transport';
+import { runConcurrently } from './concurrency';
 import { parseTranslationMarkup, type Marker } from './translation-markup';
 import { splitInlineMath, splitMathRuns } from './inline-math';
 import { MAX_PDF_PAGES, SOURCE_LANGUAGES, TARGET_LANGUAGES, TRANSLATION_ENGINE, TRANSLATION_PROMPT_VERSION } from './shared';
@@ -26,6 +27,9 @@ const MAX_BATCH_BLOCKS = 4;
 // Keep a single longer paragraph intact, subject to the existing hard limit.
 const TARGET_BATCH_CHARACTERS = 3_000;
 const MAX_CONTEXT_CHARS = 1_200;
+// Batches in flight at once. The client pacer in translation-transport keeps
+// request starts under the function's 30 requests/minute limit.
+const CONCURRENT_BATCHES = 3;
 
 function fail(message: string): never { throw new Error(message); }
 function byteLength(value: string) { return encoder.encode(value).byteLength; }
@@ -230,8 +234,11 @@ export async function translateStructured(
   }
   let completed = serialized.length - pending.length;
   onProgress(`${completed} de ${serialized.length} trechos traduzidos.`);
+  // Batches are formed up front (deterministically) and sent a few at a time.
+  // Each batch is stored as soon as it validates, so a failure or a cancel
+  // keeps every finished batch for the next resume.
+  const batches: { items: Serialized[]; body: Record<string, unknown> }[] = [];
   for (let cursor = 0; cursor < pending.length;) {
-    abortIfNeeded(signal);
     let batch: Serialized[] = [];
     let requestBody: Record<string, unknown> = {};
     while (cursor + batch.length < pending.length && batch.length < MAX_BATCH_BLOCKS) {
@@ -247,19 +254,23 @@ export async function translateStructured(
       batch = candidate; requestBody = body;
     }
     if (!batch.length) fail(`O trecho ${pending[cursor].block.id} é grande demais para tradução segura em um lote.`);
-    const translated = await requestTranslations(requestBody, options.code, signal);
+    batches.push({ items: batch, body: requestBody });
+    cursor += batch.length;
+  }
+  await runConcurrently(batches, CONCURRENT_BATCHES, signal, async ({ items: batch, body }, _index, laneSignal) => {
+    abortIfNeeded(laneSignal);
+    const translated = await requestTranslations(body, options.code, laneSignal);
     if (translated.length !== batch.length) fail('A tradução devolveu quantidade inesperada de trechos.');
     const validated = batch.map((item, index) => ({
       item, runs: parseTranslationMarkup(translated[index], `b${document.blocks.indexOf(item.block)}`, item.markers),
     }));
-    abortIfNeeded(signal);
+    abortIfNeeded(laneSignal);
     for (const { item, runs } of validated) {
       state.completed[item.block.id] = { sourceSignature: item.signature, runs };
     }
-    cursor += batch.length;
     completed += batch.length;
     onProgress(`${completed} de ${serialized.length} trechos traduzidos.`);
-  }
+  });
   const blocks: Record<string, ContentRun[]> = Object.create(null);
   const issues = [...document.issues];
   for (const block of document.blocks) {

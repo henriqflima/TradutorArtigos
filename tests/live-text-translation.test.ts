@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { resetTranslationPacing } from '../src/translation-transport';
 import {
   LIVE_TEXT_INTERVAL_MS, LiveTextTranslation,
   type LiveTextInput, type LiveTextSnapshot,
@@ -36,6 +37,7 @@ function harness() {
 }
 
 beforeEach(() => {
+  resetTranslationPacing();
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-10-17T00:00:00Z'));
 });

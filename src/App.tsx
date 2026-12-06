@@ -3,13 +3,16 @@ import { ArrowDownToLine, ArrowRight, ArrowUpRight, Check, ChevronDown, CircleHe
 import { SOURCE_LANGUAGES, TARGET_LANGUAGES, MAX_FILE_BYTES, MAX_PDF_PAGES, TRANSLATION_ENGINE, validateFile, formatFileSize } from './shared';
 import { OCR_ENGINE } from './ocr-contract';
 import PlainTextTranslation from './PlainTextTranslation';
-import ArticleSummary from './ArticleSummary';
 
 type Config = { configured: boolean; accessRequired: boolean; provider: 'translation'; model: typeof TRANSLATION_ENGINE; ocr: { configured: boolean; provider: 'ocr'; model: typeof OCR_ENGINE } };
 const StructuredTranslation = lazy(() => import('./StructuredTranslation'));
+// Loaded on the first visit to the summary tab, then kept mounted to preserve its state.
+const ArticleSummary = lazy(() => import('./ArticleSummary'));
 
 export default function App() {
   const [mode, setMode] = useState<'pdf' | 'text' | 'summary'>('pdf');
+  const [summaryOpened, setSummaryOpened] = useState(false);
+  useEffect(() => { if (mode === 'summary') setSummaryOpened(true); }, [mode]);
   const [file, setFile] = useState<File | null>(null);
   const [source, setSource] = useState('');
   const [target, setTarget] = useState('PT-BR');
@@ -85,7 +88,9 @@ export default function App() {
     </aside>
     <div className={`workspace ${mode === 'pdf' && reviewing ? 'review-workspace' : ''}`}>
       <header className={`topbar ${mode === 'summary' ? 'summary-topbar' : ''}`}><span>{mode === 'text' ? 'Textos' : 'Documentos'} <span className="slash">/</span> <strong>{mode === 'summary' ? 'Resumo de artigo' : mode === 'pdf' && reviewing ? workflow === 'direct' ? 'Tradução direta' : 'Revisão e tradução' : 'Nova tradução'}</strong></span><span className="engine"><span className="engine-mark"><Languages size={13}/></span>{mode === 'summary' ? 'Resumo com evidências' : mode === 'text' ? 'Tradução de texto' : 'Tradução de PDF'}</span></header>
-      <ArticleSummary hidden={mode !== 'summary'}/>
+      {(summaryOpened || mode === 'summary') && <Suspense fallback={mode === 'summary' ? <main className="loading-workspace" role="status"><LoaderCircle size={24} className="spin"/><p>Abrindo o resumo…</p></main> : null}>
+        <ArticleSummary hidden={mode !== 'summary'}/>
+      </Suspense>}
       <PlainTextTranslation hidden={mode !== 'text'} configured={Boolean(config?.configured)} accessRequired={Boolean(config?.accessRequired)}
         code={code} onCodeChange={setCode} configLoading={configLoading} configError={configError} onRetryConfig={() => void loadConfig()}/>
       <div className="mode-panel" hidden={mode !== 'pdf'}>
