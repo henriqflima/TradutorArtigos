@@ -14,7 +14,7 @@ Na tradução de artigos, figuras, equações e tabelas preservadas como imagens
 
 ## Executar localmente
 
-Use Node.js 22.12 ou mais recente e pnpm 11.19.0. Instale as dependências.
+Use Node.js 22.13 ou mais recente e pnpm 11.19.0. Instale as dependências.
 
 ```sh
 pnpm install --frozen-lockfile

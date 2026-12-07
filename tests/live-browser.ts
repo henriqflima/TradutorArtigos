@@ -18,7 +18,7 @@ async function verify() {
       document.querySelector('#output')!.append(img);
     }
     status.textContent = `Word de validação → PDF local: OK (${doc.numPages} páginas). Hosts temporários: ${document.querySelectorAll('.pdf-render-host').length}.`;
-    await doc.destroy();
+    await doc.loadingTask.destroy();
   } catch (error) { status.textContent = `FALHA: ${error instanceof Error ? error.stack : error}`; }
 }
 void verify();

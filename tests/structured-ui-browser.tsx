@@ -34,7 +34,7 @@ window.fetch = async (input, init) => {
   try {
     const content = await (await pdf.getPage(1)).getTextContent();
     originalText = content.items.filter(item => 'str' in item).map(item => item.str).join(' ');
-  } finally { await pdf.destroy(); }
+  } finally { await pdf.loadingTask.destroy(); }
   const first = originalText.includes('Plastic shear strain');
   ocrRequests.push({ sourcePage: first ? 1 : 2, pages: source.getPageCount() });
   const blocks: OcrBlock[] = first ? [

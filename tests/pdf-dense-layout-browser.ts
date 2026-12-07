@@ -92,7 +92,7 @@ async function run() {
   } catch (error) {
     result.textContent = `FALHA: ${error instanceof Error ? error.stack : String(error)}`; result.dataset.status = 'failed';
     // Leave the rendered PDFs visible even when a distribution assertion fails.
-  } finally { await Promise.allSettled(loaded.map(pdf => pdf.destroy())); button.disabled = false; }
+  } finally { await Promise.allSettled(loaded.map(pdf => pdf.loadingTask.destroy())); button.disabled = false; }
 }
 element('run').addEventListener('click', () => void run());
 element('scenario').addEventListener('change', () => void run());

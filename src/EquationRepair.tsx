@@ -102,7 +102,7 @@ export default function EquationRepair({ initialSource, initialWord, originalNam
       } catch (cause) { if (!cancelled) setError(`PDF original: ${errorMessage(cause)}`); }
       finally { if (!cancelled) setLoadingSource(false); }
     })();
-    return () => { cancelled = true; if (document) void document.destroy(); else if (destroyLoading) void destroyLoading(); };
+    return () => { cancelled = true; if (document) void document.loadingTask.destroy(); else if (destroyLoading) void destroyLoading(); };
   }, [source]);
 
   useEffect(() => {
