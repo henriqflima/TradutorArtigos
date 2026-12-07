@@ -24,7 +24,7 @@ function output(data: unknown, annotations: unknown[] = []) {
 }
 const extraction = () => ({ evidence: [evidence], concepts: ['Calor específico'], warnings: [] });
 beforeEach(() => {
-  settings = { ALLOW_PUBLIC_ACCESS: '1', LANGUAGE_API_KEY: 'test-language-key', LANGUAGE_API_URL: 'https://processing.test/v1/responses', SUMMARY_MODEL: 'summary-model-internal',
+  settings = { LANGUAGE_API_KEY: 'test-language-key', LANGUAGE_API_URL: 'https://processing.test/v1/responses', SUMMARY_MODEL: 'summary-model-internal',
     OCR_API_KEY: 'test-ocr-key', OCR_API_URL: 'https://processing.test/v1/ocr', OCR_MODEL: 'ocr-model-internal' };
   vi.stubGlobal('Netlify', { env: { get: (name: string) => settings[name] } });
   vi.stubGlobal('fetch', provider);
@@ -267,7 +267,7 @@ describe('independent summary APIs', () => {
     settings.APP_ACCESS_CODE = 'private';
     expect((await evidenceHandler(request('summary-evidence', { sources: [source] }))).status).toBe(401);
     expect((await evidenceHandler(request('summary-evidence', { sources: [source] }, { 'X-Access-Code': 'private' }))).status).toBe(200);
-    settings = { ALLOW_PUBLIC_ACCESS: '1' };
+    settings = {};
     const response = await evidenceHandler(request('summary-evidence', { sources: [source] }));
     expect(response.status).toBe(503); expect(await response.text()).toContain('resumo');
   });

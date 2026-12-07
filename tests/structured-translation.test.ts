@@ -36,7 +36,7 @@ let provider: ReturnType<typeof vi.fn>;
 beforeEach(() => {
   resetTranslationPacing();
   provider = vi.fn();
-  const settings: Record<string, string> = { ALLOW_PUBLIC_ACCESS: '1', LANGUAGE_API_KEY: 'test-language-key',
+  const settings: Record<string, string> = { LANGUAGE_API_KEY: 'test-language-key',
     LANGUAGE_API_URL: 'https://processing.test/v1/responses', TRANSLATION_MODEL: 'translation-model' };
   vi.stubGlobal('Netlify', { env: { get: (name: string) => settings[name] } });
   vi.stubGlobal('fetch', provider);

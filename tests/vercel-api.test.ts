@@ -6,7 +6,7 @@ import { resetRateLimitMemory } from '../netlify/functions/_shared/rate-limit';
 beforeEach(() => {
   resetRateLimitMemory();
   vi.stubGlobal('Netlify', undefined);
-  for (const name of ['LANGUAGE_API_KEY', 'LANGUAGE_API_URL', 'TRANSLATION_MODEL', 'SUMMARY_MODEL', 'OCR_API_KEY', 'OCR_API_URL', 'OCR_MODEL', 'APP_ACCESS_CODE', 'ALLOW_PUBLIC_ACCESS', 'UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'KV_REST_API_URL', 'KV_REST_API_TOKEN']) {
+  for (const name of ['LANGUAGE_API_KEY', 'LANGUAGE_API_URL', 'TRANSLATION_MODEL', 'SUMMARY_MODEL', 'OCR_API_KEY', 'OCR_API_URL', 'OCR_MODEL', 'APP_ACCESS_CODE', 'UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'KV_REST_API_URL', 'KV_REST_API_TOKEN']) {
     vi.stubEnv(name, undefined);
   }
 });

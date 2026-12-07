@@ -28,8 +28,7 @@ Para habilitar o processamento, copie [`.env.example`](.env.example) para `.env`
 | `TRANSLATION_MODEL` | Identificador do modelo disponível no serviço para tradução de textos e artigos. |
 | `SUMMARY_MODEL` | Identificador do modelo de resumo. O serviço precisa aceitar imagens e saída estruturada. A explicação opcional de conceitos também usa a ferramenta `web_search`. |
 | `OCR_API_URL`, `OCR_API_KEY`, `OCR_MODEL` | URL HTTPS completa, chave e identificador do modelo de reconhecimento de documentos. A integração espera texto, blocos de layout e coordenadas por página. |
-| `APP_ACCESS_CODE` | Código compartilhado que protege as operações que consomem os serviços. É obrigatório: sem ele essas rotas respondem 503. Use um valor longo e aleatório (por exemplo, `openssl rand -base64 32`). |
-| `ALLOW_PUBLIC_ACCESS` | Defina `1` somente para liberar as rotas pagas a qualquer pessoa, sem código (por exemplo, em desenvolvimento local). |
+| `APP_ACCESS_CODE` | Código compartilhado opcional para restringir o acesso às operações que consomem os serviços. Sem ele, essas rotas ficam abertas e protegidas só pelos limites por IP. Se usar, escolha um valor longo e aleatório (por exemplo, `openssl rand -base64 32`). |
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Opcionais, para a implantação na Vercel: guardam os contadores do limite por IP de forma compartilhada entre instâncias. A integração Upstash do marketplace da Vercel também funciona com `KV_REST_API_URL` e `KV_REST_API_TOKEN`. |
 
 Use os nomes de variáveis do exemplo também em instalações existentes. As configurações identificam integrações compatíveis com os protocolos dos adaptadores. APIs com formatos diferentes precisam de um adaptador próprio. Mantenha as chaves no ambiente do servidor, sem prefixo `VITE_`.

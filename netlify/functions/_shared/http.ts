@@ -47,15 +47,6 @@ export function requireProcessingService(service: Service) {
   if (!settings) throw new HttpError(503, serviceUnavailable[service]);
   return settings;
 }
-const ACCESS_NOT_CONFIGURED = 'O acesso ao serviço ainda não foi protegido. Configure APP_ACCESS_CODE no servidor ou, para uso público consciente, ALLOW_PUBLIC_ACCESS=1.';
-/**
- * Paid routes fail closed: they need an access code, unless the operator
- * explicitly opts in to public access. A forgotten variable must not expose
- * the language and OCR quotas to anyone who finds the URL.
- */
-export function accessPolicyReady() {
-  return Boolean(env('APP_ACCESS_CODE')) || env('ALLOW_PUBLIC_ACCESS') === '1';
-}
 /** Compare fixed-length digests so response time does not reveal how much of the code matched. */
 function sameSecret(received: string, expected: string) {
   const digest = (value: string) => createHash('sha256').update(value, 'utf8').digest();
@@ -66,7 +57,6 @@ export function authorize(req: Request, service: Service = 'translation') {
   const origin = req.headers.get('origin');
   if (origin && origin !== new URL(req.url).origin) throw new HttpError(403, 'Origem não permitida.');
   const accessCode = env('APP_ACCESS_CODE');
-  if (!accessPolicyReady()) throw new HttpError(503, ACCESS_NOT_CONFIGURED);
   if (accessCode && !sameSecret(req.headers.get('x-access-code') || '', accessCode)) throw new HttpError(401, 'O código de acesso está incorreto.');
   requireProcessingService(service);
 }

@@ -4,7 +4,7 @@ import translateText from '../netlify/functions/translate-plain-text';
 let settings: Record<string, string>;
 const provider = vi.fn();
 beforeEach(() => {
-  settings = { ALLOW_PUBLIC_ACCESS: '1', LANGUAGE_API_KEY: 'test-key', LANGUAGE_API_URL: 'https://processing.test/v1/responses', TRANSLATION_MODEL: 'translation-model' };
+  settings = { LANGUAGE_API_KEY: 'test-key', LANGUAGE_API_URL: 'https://processing.test/v1/responses', TRANSLATION_MODEL: 'translation-model' };
   vi.stubGlobal('Netlify', { env: { get: (name: string) => settings[name] } });
   vi.stubGlobal('fetch', provider);
   provider.mockReset();
@@ -82,18 +82,6 @@ describe('plain text API', () => {
     expect((await translateText(request(undefined, { 'X-Access-Code': 'private' }))).status).toBe(401);
     expect((await translateText(request(undefined, { 'X-Access-Code': 'private-code-extra' }))).status).toBe(401);
     expect(provider).not.toHaveBeenCalled();
-  });
-
-  it('fails closed when no access code is configured and public access was not chosen', async () => {
-    delete settings.ALLOW_PUBLIC_ACCESS;
-    const response = await translateText(request());
-    expect(response.status).toBe(503);
-    expect(await response.text()).toContain('APP_ACCESS_CODE');
-    settings.ALLOW_PUBLIC_ACCESS = 'true';
-    expect((await translateText(request())).status).toBe(503);
-    settings.APP_ACCESS_CODE = 'private-code';
-    expect((await translateText(request(undefined, { 'X-Access-Code': 'private-code' }))).status).toBe(200);
-    expect(provider).toHaveBeenCalledTimes(1);
   });
 
   it('rejects invalid JSON and oversized bodies', async () => {

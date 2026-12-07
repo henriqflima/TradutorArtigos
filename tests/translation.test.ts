@@ -6,7 +6,7 @@ import { EXTENSIONS, MAX_FILE_BYTES, MAX_PDF_PAGES, TRANSLATION_ENGINE, validate
 let settings: Record<string, string>;
 const provider = vi.fn();
 beforeEach(() => {
-  settings = { ALLOW_PUBLIC_ACCESS: '1', LANGUAGE_API_KEY: 'test-language-key', LANGUAGE_API_URL: 'https://processing.test/v1/responses', TRANSLATION_MODEL: 'translation-model' };
+  settings = { LANGUAGE_API_KEY: 'test-language-key', LANGUAGE_API_URL: 'https://processing.test/v1/responses', TRANSLATION_MODEL: 'translation-model' };
   vi.stubGlobal('Netlify', { env: { get: (name: string) => settings[name] } });
   vi.stubGlobal('fetch', provider);
   provider.mockReset();
@@ -46,13 +46,6 @@ describe('Translation configuration and access', () => {
       ocr: { configured: false, provider: 'ocr', model: 'ocr-v1' } });
     expect(response.headers.get('cache-control')).toContain('no-store');
     expect(provider).not.toHaveBeenCalled();
-  });
-
-  it('reports the service as unavailable until an access code or public access is configured', async () => {
-    delete settings.ALLOW_PUBLIC_ACCESS;
-    expect(await (await config()).json()).toMatchObject({ configured: false, accessRequired: false });
-    settings.APP_ACCESS_CODE = 'private';
-    expect(await (await config()).json()).toMatchObject({ configured: true, accessRequired: true });
   });
 
   it('reports the service as unavailable without complete settings', async () => {
