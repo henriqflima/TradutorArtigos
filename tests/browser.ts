@@ -75,7 +75,7 @@ document.querySelector('#run')!.addEventListener('click', async () => {
       const image = document.createElement('img'); image.src = raster.toDataURL('image/png'); image.alt = `Página ${pageIndex} do PDF final`; image.style.cssText = 'display:block;width:650px;max-width:100%;height:auto;margin:20px 0;border:1px solid #ccd;';
       output.append(image); raster.width = raster.height = 0;
     }
-    await finalPdf.destroy();
+    await finalPdf.loadingTask.destroy();
     result.textContent += '\nPDF final renderizado para inspeção: OK';
   } catch (error) { result.textContent = `FALHA: ${error instanceof Error ? error.stack : error}`; }
   finally { button.disabled = false; }

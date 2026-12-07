@@ -148,7 +148,7 @@ async function run() {
     assert(!rawCode(flowText) && flowText.split('índice de consistência').length - 1 === repetitions, 'O fluxo entre páginas perdeu ou duplicou prosa.');
     assert(flowPages.reduce((sum, page) => sum + page.images.length, 0) === repetitions * 5 + 1, 'O fluxo entre páginas perdeu ou duplicou símbolos.');
     artifacts.set('simbolos-fluxo-entre-paginas.pdf', flowBlob);
-    await flowPdf.destroy();
+    await flowPdf.loadingTask.destroy();
     const punctuation: { width: number; pages: number; orphanPunctuation: string[] }[] = [];
     for (const width of [270, 360, 595]) {
       const stress = structuredClone(input);
@@ -160,7 +160,7 @@ async function run() {
       const stressPdf = await getDocument({ data: new Uint8Array(await stressBlob.arrayBuffer()), ...pdfSourceOptions() }).promise;
       const pages = await inspect(stressPdf), orphanPunctuation = pages.flatMap(page => page.orphanPunctuation);
       punctuation.push({ width, pages: pages.length, orphanPunctuation });
-      await stressPdf.destroy();
+      await stressPdf.loadingTask.destroy();
     }
     assert(punctuation.every(caseResult => !caseResult.orphanPunctuation.length), `Pontuação sem fórmula na linha: ${JSON.stringify(punctuation)}`);
     const malformed = structuredClone(input);
@@ -180,7 +180,7 @@ async function run() {
     status.textContent = `OK: ${inlineCount} símbolos/expressões em linha e um recorte destacado preservados em PDF e Word, sem código visível, omissões, duplicações ou saída dos limites. Expressão inválida recusada. Conferir linha de base nas prévias.`;
     status.dataset.status = 'passed';
   } catch (error) { status.dataset.status = 'failed'; status.textContent = error instanceof Error ? error.stack || error.message : String(error); }
-  finally { await pdf?.destroy(); }
+  finally { await pdf?.loadingTask.destroy(); }
 }
 document.querySelector('#run')!.addEventListener('click', () => void run());
 void run();

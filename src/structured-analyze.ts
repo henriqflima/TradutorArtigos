@@ -138,7 +138,7 @@ export async function cropPdfRegion(file: Blob, page: number, box: SourceRect, k
   try {
     if (pdf.numPages > MAX_PDF_PAGES) throw new Error(`O PDF deve ter no máximo ${MAX_PDF_PAGES} páginas.`);
     return await captureRegion(pdf, page, box, kind, id, signal);
-  } finally { await pdf.destroy(); }
+  } finally { await pdf.loadingTask.destroy(); }
 }
 
 export async function analyzePdf(file: File, onProgress: (message: string) => void, signal?: AbortSignal, options: OcrOptions = {}): Promise<StructuredDocument> {
@@ -242,5 +242,5 @@ export async function analyzePdf(file: File, onProgress: (message: string) => vo
     const result = buildDocument({ pages, sourceName: file.name, sourceHash, issues }, assets);
     onProgress(`Análise concluída: ${result.blocks.length} blocos e ${result.assets.length} regiões preservadas.`);
     return result;
-  } finally { await ocr?.close(); await pdf.destroy(); }
+  } finally { await ocr?.close(); await pdf.loadingTask.destroy(); }
 }

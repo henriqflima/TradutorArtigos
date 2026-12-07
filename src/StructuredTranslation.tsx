@@ -99,7 +99,7 @@ export default function StructuredTranslation({ file, source, target, code, conf
         pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
         loading = pdfjs.getDocument({ data: new Uint8Array(bytes), ...pdfSourceOptions() });
         sourcePdf = await (loading as ReturnType<typeof pdfjs.getDocument>).promise;
-        if (!current()) { await sourcePdf.destroy(); return; }
+        if (!current()) { await sourcePdf.loadingTask.destroy(); return; }
         setManifest(document); setPdf(sourcePdf); setPhase('review');
         setMessage(direct ? 'Extração concluída. Preparando a tradução direta…' : 'Confira as páginas antes de enviar o texto para tradução.');
       } catch (e) { if (current()) { setError(reason(e)); setPhase('error'); } }
@@ -107,7 +107,7 @@ export default function StructuredTranslation({ file, source, target, code, conf
     return () => {
       abort.abort();
       if (sessionVersion.current === version) { sessionVersion.current++; controller.current?.abort(); running.current = false; }
-      if (sourcePdf) void sourcePdf.destroy().catch(() => {}); else void loading?.destroy().catch(() => {});
+      if (sourcePdf) void sourcePdf.loadingTask.destroy().catch(() => {}); else void loading?.destroy().catch(() => {});
     };
   }, [file, analysisAttempt]);
   useEffect(() => {

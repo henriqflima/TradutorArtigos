@@ -99,7 +99,7 @@ window.fetch = async (input, init) => {
     native = content.items.some(item => 'str' in item && item.str.includes('Native digital page'));
     const hasText = content.items.some(item => 'str' in item && item.str.trim());
     assert(native || !hasText, 'A página enviada ao OCR não corresponde à fixture esperada.');
-  } finally { await text.destroy(); }
+  } finally { await text.loadingTask.destroy(); }
   sentPages.push(native ? 'native' : 'scan');
   if (native && failNative) return Response.json({ error: 'Falha de OCR simulada na página nativa.' }, { status: 429 });
   if (!native && failScan) return Response.json({ error: 'Falha de OCR simulada na página digitalizada.' }, { status: 503 });
@@ -192,7 +192,7 @@ try {
     }
     assert(exportedText.includes('Left paragraph first') && exportedText.includes('Right paragraph last') &&
       !exportedText.includes('mc^2'), 'PDF perdeu texto selecionável ou duplicou fórmula.');
-  } finally { await exported.destroy(); }
+  } finally { await exported.loadingTask.destroy(); }
   const links = document.querySelector('#artifacts')!;
   for (const [name, blob] of [['ocr-fixture.docx', docx], ['ocr-fixture.pdf', pdf]] as const) {
     const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = name;

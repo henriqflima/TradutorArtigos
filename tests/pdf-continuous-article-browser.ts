@@ -135,7 +135,7 @@ async function run() {
     status.textContent = `OK: ${input.document.blocks.length} blocos reais, texto completo sem perdas/duplicações por contagem de palavras, ${imageCount} objetos visuais, sem colisões ou saída dos limites.\nOriginal: ${original.numPages} páginas. PDF anterior: ${previous.numPages}. Nova montagem: ${translated.numPages}.\nConferir visualmente todas as páginas; este ensaio usa um manifest de diagnóstico anterior ao fluxo atual de OCR.`;
   } catch (error) {
     status.dataset.status = 'failed'; status.textContent = error instanceof Error ? error.stack || error.message : String(error);
-  } finally { await Promise.allSettled(loaded.map(pdf => pdf.destroy())); button.disabled = false; }
+  } finally { await Promise.allSettled(loaded.map(pdf => pdf.loadingTask.destroy())); button.disabled = false; }
 }
 element('run').addEventListener('click', () => void run());
 void run();

@@ -14,7 +14,7 @@ Na tradução de artigos, figuras, equações e tabelas preservadas como imagens
 
 ## Executar localmente
 
-Use Node.js 22.12 ou mais recente e pnpm 11.19.0. Instale as dependências.
+Use Node.js 22.13 ou mais recente e pnpm 11.19.0. Instale as dependências.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -28,7 +28,8 @@ Para habilitar o processamento, copie [`.env.example`](.env.example) para `.env`
 | `TRANSLATION_MODEL` | Identificador do modelo disponível no serviço para tradução de textos e artigos. |
 | `SUMMARY_MODEL` | Identificador do modelo de resumo. O serviço precisa aceitar imagens e saída estruturada. A explicação opcional de conceitos também usa a ferramenta `web_search`. |
 | `OCR_API_URL`, `OCR_API_KEY`, `OCR_MODEL` | URL HTTPS completa, chave e identificador do modelo de reconhecimento de documentos. A integração espera texto, blocos de layout e coordenadas por página. |
-| `APP_ACCESS_CODE` | Código compartilhado opcional para restringir o acesso às operações que consomem os serviços. |
+| `APP_ACCESS_CODE` | Código compartilhado opcional para restringir o acesso às operações que consomem os serviços. Sem ele, essas rotas ficam abertas e protegidas só pelos limites por IP. Se usar, escolha um valor longo e aleatório (por exemplo, `openssl rand -base64 32`). |
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Opcionais, para a implantação na Vercel: guardam os contadores do limite por IP de forma compartilhada entre instâncias. A integração Upstash do marketplace da Vercel também funciona com `KV_REST_API_URL` e `KV_REST_API_TOKEN`. |
 
 Use os nomes de variáveis do exemplo também em instalações existentes. As configurações identificam integrações compatíveis com os protocolos dos adaptadores. APIs com formatos diferentes precisam de um adaptador próprio. Mantenha as chaves no ambiente do servidor, sem prefixo `VITE_`.
 
@@ -51,7 +52,7 @@ A interface usa React, TypeScript e Vite. A API de servidor separa reconheciment
 
 O repositório contém configurações de implantação em [`netlify.toml`](netlify.toml) e [`vercel.json`](vercel.json). O comando `pnpm build` gera a interface em `dist/`. Configure as variáveis no ambiente das funções e implante a interface e a API juntas. Confira `GET /api/config` e `GET /api/summary-config` para verificar quais recursos estão disponíveis. O comando `pnpm preview` serve a interface estática, enquanto `pnpm dev` integra as funções ao ambiente de desenvolvimento.
 
-Os limites por IP declarados nas funções se aplicam à implantação com `netlify.toml`. Para a implantação que usa `api/[route].ts`, configure os limites de requisições na hospedagem.
+Os limites por IP declarados nas funções se aplicam à implantação com `netlify.toml`. A implantação que usa `api/[route].ts` aplica os mesmos limites no código: com as variáveis do Upstash os contadores são compartilhados; sem elas valem por instância e servem só como freio. Na Vercel, crie também uma regra de rate limit no Firewall (disponível em todos os planos) para `/api/`, que bloqueia o excesso antes de a função rodar.
 
 ## Validação
 

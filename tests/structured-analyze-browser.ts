@@ -62,7 +62,7 @@ window.fetch = async (input, init) => {
     const local = content.items.filter(item => 'str' in item).map(item => item.str).join(' ');
     number = Number(local.match(/LOCAL-PAGE-(\d+)/)?.[1]);
     assert(number > 0, 'A página nativa não chegou ao servidor simulado.');
-  } finally { await sent.destroy(); }
+  } finally { await sent.loadingTask.destroy(); }
   calls.push(number);
   if (number === failPage) return Response.json({ error: 'OCR indisponível na página de teste.' }, { status: 503 });
   return Response.json(response(number));

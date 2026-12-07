@@ -35,10 +35,10 @@ describe('plain text API', () => {
     expect(input.target_language).toBe('Português (Brasil)');
   });
 
-  it('accepts exactly 10,000 words and rejects 10,001 before contacting the provider', async () => {
+  // The 10,000-word limit for a whole text is covered by plain-text.test.ts; the
+  // endpoint receives pieces and also enforces the per-piece size limit below.
+  it('rejects 10,001 words before contacting the provider', async () => {
     const text = Array(10_000).fill('word').join(' ');
-    expect((await translateText(request({ text, target_lang: 'PT-BR' }))).status).toBe(200);
-    provider.mockClear();
     const response = await translateText(request({ text: text + ' extra', target_lang: 'PT-BR' }));
     expect(response.status).toBe(400);
     expect(await response.text()).toContain('10.000 palavras');
@@ -71,11 +71,24 @@ describe('plain text API', () => {
     expect(provider).toHaveBeenCalledTimes(1);
   });
 
+  it('refuses a single piece far larger than the interface sends', async () => {
+    const response = await translateText(request({ text: 'word '.repeat(2_100), target_lang: 'PT-BR' }));
+    expect(response.status).toBe(413);
+    expect(provider).not.toHaveBeenCalled();
+  });
+
+  it('refuses an access code that only shares a prefix with the configured one', async () => {
+    settings.APP_ACCESS_CODE = 'private-code';
+    expect((await translateText(request(undefined, { 'X-Access-Code': 'private' }))).status).toBe(401);
+    expect((await translateText(request(undefined, { 'X-Access-Code': 'private-code-extra' }))).status).toBe(401);
+    expect(provider).not.toHaveBeenCalled();
+  });
+
   it('rejects invalid JSON and oversized bodies', async () => {
     expect((await translateText(new Request('https://lume.test/api/translate-plain-text', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{',
     }))).status).toBe(400);
-    expect((await translateText(request(undefined, { 'Content-Length': '1000001' }))).status).toBe(413);
+    expect((await translateText(request(undefined, { 'Content-Length': '128001' }))).status).toBe(413);
     expect(provider).not.toHaveBeenCalled();
   });
 });

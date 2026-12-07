@@ -183,7 +183,7 @@ async function run() {
     result.textContent = checks.join('\n'); result.dataset.status = 'passed';
   } catch (error) {
     result.textContent = checks.join('\n') + '\nFALHA: ' + (error instanceof Error ? error.stack : String(error)); result.dataset.status = 'failed';
-  } finally { await Promise.allSettled(loaded.map(pdf => pdf.destroy())); button.disabled = false; }
+  } finally { await Promise.allSettled(loaded.map(pdf => pdf.loadingTask.destroy())); button.disabled = false; }
 }
 document.querySelector('#run')!.addEventListener('click', () => void run());
 if (new URLSearchParams(location.search).get('autorun') === '1') void run();
