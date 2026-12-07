@@ -33,7 +33,7 @@ beforeAll(async () => {
   pdf = await document.save();
 });
 beforeEach(() => {
-  settings = { OCR_API_KEY: 'test-ocr-secret', OCR_API_URL: 'https://processing.test/v1/ocr', OCR_MODEL: 'ocr-model-default' };
+  settings = { ALLOW_PUBLIC_ACCESS: '1', OCR_API_KEY: 'test-ocr-secret', OCR_API_URL: 'https://processing.test/v1/ocr', OCR_MODEL: 'ocr-model-default' };
   vi.stubGlobal('Netlify', { env: { get: (name: string) => settings[name] } });
   vi.stubGlobal('fetch', provider);
   provider.mockReset().mockImplementation(() => Response.json(source()));
@@ -77,7 +77,7 @@ describe('OCR API', () => {
     expect(JSON.stringify(data)).not.toMatch(/test-ocr-secret|ocr-model-specific|processing\.test/);
     expect((await ocr(request())).status).toBe(200);
     expect(JSON.parse(provider.mock.calls[0][1].body).model).toBe('ocr-model-specific');
-    settings = { LANGUAGE_API_KEY: 'translation-only', LANGUAGE_API_URL: 'https://processing.test/v1/responses', TRANSLATION_MODEL: 'translation-model' };
+    settings = { ALLOW_PUBLIC_ACCESS: '1', LANGUAGE_API_KEY: 'translation-only', LANGUAGE_API_URL: 'https://processing.test/v1/responses', TRANSLATION_MODEL: 'translation-model' };
     expect((await ocr(request())).status).toBe(503);
     expect(provider).toHaveBeenCalledTimes(1);
   });
