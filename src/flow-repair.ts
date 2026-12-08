@@ -52,11 +52,15 @@ export function groupSideBySideVisuals(regions: readonly OcrRegion[], pageWidth:
   const replaced = new Map<number, OcrRegion>(), removed = new Set<number>();
   for (const members of groups.values()) {
     if (members.length < 2) continue;
-    const rect = members.slice(1).reduce((joint, member) => union(joint, member.rect), members[0].rect);
+    let rect = members.slice(1).reduce((joint, member) => union(joint, member.rect), members[0].rect);
     const ids = new Set(members.map(member => member.index));
+    // Panel labels that stick out slightly are absorbed whole: only a fully covered OCR region becomes part of the crop.
+    for (const label of texts) if (!ids.has(label.index) && intersection(label.rect, rect) >= area(label.rect) * .95) rect = union(rect, label.rect);
+    const contains = (outer: SourceRect, inner: SourceRect) => inner.x >= outer.x - 1e-6 && inner.y >= outer.y - 1e-6 &&
+      right(inner) <= right(outer) + 1e-6 && bottom(inner) <= bottom(outer) + 1e-6;
     // A joint crop may absorb labels completely, but never cut through prose or another visual.
     const cuts = regions.some(region => !ids.has(region.index) && intersection(region.rect, rect) > 0 &&
-      (['image', 'table', 'equation'].includes(region.type) || intersection(region.rect, rect) < area(region.rect) * .95));
+      (['image', 'table', 'equation'].includes(region.type) || !contains(rect, region.rect)));
     if (cuts) continue;
     const first = members.reduce((low, member) => member.index < low.index ? member : low);
     const confidences = members.map(member => member.confidence).filter((value): value is number => value !== null);

@@ -8,6 +8,7 @@ import { inkLines, type GrayRaster } from '../src/scan-lines';
 import { createStructuredPdf } from '../src/structured-export';
 import type { DocumentBlock, SourceRect, TranslatedDocument } from '../src/structured-document';
 
+const right = (rect: SourceRect) => rect.x + rect.width, bottom = (rect: SourceRect) => rect.y + rect.height;
 const region = (index: number, type: string, rect: SourceRect, text = ''): OcrRegion => ({ index, type, rect, text, confidence: 90 });
 function paragraph(id: string, text: string, page: number, rect: SourceRect, extra: Partial<DocumentBlock> = {}): DocumentBlock {
   return { id, kind: 'paragraph', page, rect, runs: [{ type: 'text', text }], originalText: text, sourceRole: 'text', fontSize: 10, geometry: 'block', ...extra };
@@ -36,6 +37,13 @@ describe('side-by-side figure panels', () => {
       region(1, 'image', { x: 200, y: 140, width: 150, height: 100 }),
       region(2, 'text', { x: 40, y: 210, width: 300, height: 40 }, 'A paragraph that the union box would clip.')];
     expect(groupSideBySideVisuals(cut, 420)).toHaveLength(3);
+    // A label almost inside the joint box is absorbed whole, so no OCR region is left partly covered.
+    const label = [region(0, 'image', { x: 40, y: 100, width: 150, height: 100 }), region(1, 'image', { x: 200, y: 100, width: 150, height: 100 }),
+      region(2, 'text', { x: 300, y: 190, width: 52, height: 10 }, 'Lever Arm')];
+    const grouped = groupSideBySideVisuals(label, 420);
+    expect(grouped).toHaveLength(2);
+    expect(right(grouped[0].rect)).toBe(352);
+    expect(bottom(grouped[0].rect)).toBe(200);
     const stacked = [region(0, 'image', { x: 40, y: 100, width: 150, height: 100 }), region(1, 'image', { x: 40, y: 220, width: 150, height: 100 })];
     expect(groupSideBySideVisuals(stacked, 420)).toHaveLength(2);
   });
