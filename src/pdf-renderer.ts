@@ -13,7 +13,7 @@ type Family = 'serif' | 'sans-serif' | 'monospace';
 type FontSet = Record<Family, Fonts>;
 type Piece = { type: 'text'; text: string; style: RunStyle; width: number; size: number } |
   { type: 'asset'; asset: DocumentAsset; width: number; height: number; offset: number };
-type Line = { pieces: Piece[]; width: number; above: number; below: number; height: number; paragraphEnd: boolean };
+type Line = { pieces: Piece[]; width: number; indent: number; above: number; below: number; height: number; paragraphEnd: boolean };
 type TextLayout = { lines: Line[]; size: number; fonts: Fonts; alignment: 'left' | 'center' | 'right' | 'justify' };
 type VisualLayout = { asset: DocumentAsset; width: number; height: number; gap: number; caption?: TextLayout; captionAbove: boolean; total: number };
 type Layout = { type: 'text'; value: TextLayout } | { type: 'visual'; value: VisualLayout };
@@ -85,20 +85,22 @@ async function documentFonts(pdf: PDFDocument, ready: Ready, signal?: AbortSigna
   return { serif: fonts, 'sans-serif': fonts, monospace: fonts };
 }
 
-function wrap(runs: ContentRun[], size: number, leading: number, width: number, fonts: Fonts, assets: Map<string, DocumentAsset>, block: DocumentBlock): Line[] {
+function wrap(runs: ContentRun[], size: number, leading: number, width: number, fonts: Fonts, assets: Map<string, DocumentAsset>, block: DocumentBlock, indent = 0): Line[] {
   const lines: Line[] = [];
   let line: Line;
-  const fresh = (): Line => ({ pieces: [], width: 0, above: size * .82, below: size * .24, height: 0, paragraphEnd: false });
-  line = fresh();
+  // The first line of every paragraph in the block starts after the source's indentation.
+  const fresh = (paragraphStart: boolean): Line => ({ pieces: [], width: 0, indent: paragraphStart ? indent : 0, above: size * .82, below: size * .24, height: 0, paragraphEnd: false });
+  line = fresh(true);
+  const room = () => width - line.indent;
   const finish = (paragraphEnd = false) => {
     // Trailing whitespace does not affect alignment or the selectable reading sequence.
     while (line.pieces.at(-1)?.type === 'text' && /^\s+$/u.test((line.pieces.at(-1) as Extract<Piece, { type: 'text' }>).text)) line.width -= line.pieces.pop()!.width;
     line.height = Math.max(leading, line.above + line.below + .35); line.paragraphEnd = paragraphEnd;
-    lines.push(line); line = fresh();
+    lines.push(line); line = fresh(paragraphEnd);
   };
   const add = (piece: Piece) => {
     if (piece.width > width + .01) throw new Error(`Um objeto no bloco ${block.id} é maior que a coluna. Revise suas dimensões.`);
-    if (line.width + piece.width > width + .01 && line.pieces.length) finish();
+    if (line.width + piece.width > room() + .01 && line.pieces.length) finish();
     if (piece.type === 'text' && /^\s+$/u.test(piece.text) && !line.pieces.length) return;
     line.pieces.push(piece); line.width += piece.width;
     if (piece.type === 'asset') { line.above = Math.max(line.above, piece.height + piece.offset); line.below = Math.max(line.below, -piece.offset); }
@@ -113,13 +115,13 @@ function wrap(runs: ContentRun[], size: number, leading: number, width: number, 
     if (total > width + .01 && word.some(piece => piece.type === 'asset')) {
       throw new Error(`Uma expressão com seu texto adjacente no bloco ${block.id} é maior que a coluna. Revise suas dimensões ou os espaços ao redor.`);
     }
-    if (total <= width + .01 && line.width + total > width + .01 && line.pieces.length) finish();
+    if (total <= width + .01 && line.width + total > room() + .01 && line.pieces.length) finish();
     for (const piece of word) {
-      if (piece.width <= width + .01 || piece.type === 'asset') { add(piece); continue; }
+      if (piece.width <= room() + .01 || piece.type === 'asset') { add(piece); continue; }
       const font = fontFor(fonts, piece.style);
       let chunk = '';
       for (const char of piece.text) {
-        if (chunk && font.widthOfTextAtSize(chunk + char, piece.size) > width) {
+        if (chunk && font.widthOfTextAtSize(chunk + char, piece.size) > room()) {
           add({ ...piece, text: chunk, width: font.widthOfTextAtSize(chunk, piece.size) }); finish(); chunk = '';
         }
         chunk += char;
@@ -166,9 +168,13 @@ export async function renderStructuredPdf(translated: TranslatedDocument, ready:
     const leading = clamp(block.appearance?.lineHeight ?? size * 1.2, size * 1.1, size * 1.8);
     const family = block.appearance?.fontFamily ?? 'serif', selectedFonts = fonts[family];
     const runs = normalizePdfTextRuns(ready.runs.get(block.id)!, block);
+    const alignment = block.appearance?.alignment ?? 'left';
+    const sourceIndent = block.appearance?.firstLineIndent ?? 0;
+    const indent = block.kind === 'paragraph' && (alignment === 'left' || alignment === 'justify') && Number.isFinite(sourceIndent)
+      ? clamp(sourceIndent, 0, Math.min(size * 3, width / 4)) : 0;
     return {
-      lines: wrap(runs, size, leading, width, selectedFonts, ready.assets, block), size,
-      fonts: selectedFonts, alignment: block.appearance?.alignment ?? 'left',
+      lines: wrap(runs, size, leading, width, selectedFonts, ready.assets, block, indent), size,
+      fonts: selectedFonts, alignment,
     };
   };
   const layouts = new Map<string, Layout>();
@@ -222,10 +228,12 @@ export async function renderStructuredPdf(translated: TranslatedDocument, ready:
     const page = pages[pageIndex], pageHeight = plan.pages[pageIndex].height;
     for (const line of lines) {
       abortIfNeeded(signal);
-      const extra = Math.max(0, width - line.width);
-      let left = x + (layout.alignment === 'center' ? extra / 2 : layout.alignment === 'right' ? extra : 0);
+      const extra = Math.max(0, width - line.indent - line.width);
+      let left = x + line.indent + (layout.alignment === 'center' ? extra / 2 : layout.alignment === 'right' ? extra : 0);
       const spaces = line.pieces.filter(piece => piece.type === 'text' && /^\s+$/u.test(piece.text)).length;
-      const justify = layout.alignment === 'justify' && !line.paragraphEnd && spaces > 0 ? extra / spaces : 0;
+      // A line with one or two very long words would open rivers of white; leave it ragged instead.
+      const stretch = spaces > 0 ? extra / spaces : 0;
+      const justify = layout.alignment === 'justify' && !line.paragraphEnd && stretch <= layout.size * 1.5 ? stretch : 0;
       const baseline = pageHeight - y - line.above;
       for (const piece of line.pieces) {
         if (piece.type === 'asset') page.drawImage(images.get(piece.asset.id)!, { x: left, y: baseline + piece.offset, width: piece.width, height: piece.height });
