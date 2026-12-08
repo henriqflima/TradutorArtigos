@@ -155,7 +155,8 @@ describe('PDF rendering of the source paragraph style', () => {
     const block = paragraph('p', text, 1, { x: 40, y: 40, width: 200, height: 100 }, { appearance: { fontSize: 10, lineHeight: 12, alignment: 'justify', firstLineIndent: 12 } });
     const translated: TranslatedDocument = { document: { version: 1, sourceName: 'indent', sourceHash: 'indent', sourceKind: 'pdf',
       pages: [{ width: 280, height: 400 }], blocks: [block], assets: [], issues: [] }, blocks: { p: block.runs }, sourceLanguage: 'EN', targetLanguage: 'PT-BR' };
-    const pdf = await (await getDocument({ data: new Uint8Array(await (await createStructuredPdf(translated)).arrayBuffer()), useSystemFonts: true }).promise);
+    const task = getDocument({ data: new Uint8Array(await (await createStructuredPdf(translated)).arrayBuffer()), useSystemFonts: true });
+    const pdf = await task.promise;
     const items = (await (await pdf.getPage(1)).getTextContent()).items.filter((item): item is TextItem => 'str' in item && Boolean(item.str.trim()));
     const rows = new Map<number, number[]>();
     for (const item of items) rows.set(Math.round(item.transform[5]), [...(rows.get(Math.round(item.transform[5])) || []), item.transform[4]]);
@@ -163,6 +164,6 @@ describe('PDF rendering of the source paragraph style', () => {
     expect(starts.length).toBeGreaterThanOrEqual(3);
     expect(starts[0] - starts[1]).toBeCloseTo(12, 0);
     expect(new Set(starts.slice(1).map(x => Math.round(x))).size).toBe(1);
-    await pdf.destroy();
+    await task.destroy();
   });
 });
