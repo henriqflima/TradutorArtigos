@@ -3,10 +3,12 @@ import { pdfSourceOptions } from './pdf-options';
 import { MAX_FILE_BYTES, MAX_PDF_PAGES, formatFileSize } from './shared';
 import { createOcrClient, type OcrOptions } from './ocr-client';
 import { layoutFromOcr, blocksFromOcr, isVisualRegion, ocrAssetId, type OcrLayout } from './ocr-layout';
-import { appearanceForBlock, nativeTextSpans, type NativeTextSpan } from './pdf-appearance';
+import { appearanceForBlock, nativeTextSpans, type NativeTextSpan, type SourceLine } from './pdf-appearance';
+import { inkLines } from './scan-lines';
+import { joinContinuations, harmonizeBodyAppearance, groupSideBySideVisuals } from './flow-repair';
 import { abortIfNeeded, sha256, type DocumentAsset, type DocumentBlock, type DocumentIssue, type SourceRect, type StructuredDocument } from './structured-document';
 
-type SourcePage = { width: number; height: number; ocr?: OcrLayout; appearanceSpans?: NativeTextSpan[] };
+type SourcePage = { width: number; height: number; ocr?: OcrLayout; appearanceSpans?: NativeTextSpan[]; inkLines?: Map<number, SourceLine[]> };
 type Analysis = { pages: SourcePage[]; sourceName: string; sourceHash: string; issues: DocumentIssue[] };
 type AssetKind = DocumentAsset['kind'];
 const MAX_CROP_PIXELS = 20_000_000;
@@ -64,7 +66,8 @@ function buildDocument(analysis: Analysis, assets: readonly DocumentAsset[]): St
     if (!page.ocr) continue;
     const result = blocksFromOcr(page.ocr, number, assets.filter(asset => asset.page === number));
     for (const block of result.blocks) {
-      block.appearance = appearanceForBlock(block, page.appearanceSpans || [], page.width);
+      const region = /^p\d+-ocr-(\d+)$/u.exec(block.id);
+      block.appearance = appearanceForBlock(block, page.appearanceSpans || [], page.width, region ? page.inkLines?.get(Number(region[1])) : undefined);
     }
     issues.push(...result.issues);
     for (const figure of result.blocks) {
@@ -73,6 +76,13 @@ function buildDocument(analysis: Analysis, assets: readonly DocumentAsset[]): St
       }
     }
     blocks.push(...result.blocks);
+  }
+  const joined = joinContinuations(blocks);
+  blocks.splice(0, blocks.length, ...joined.blocks);
+  harmonizeBodyAppearance(blocks);
+  for (const [index, entry] of issues.entries()) {
+    const target = entry.blockId && joined.absorbed.get(entry.blockId);
+    if (target) issues[index] = { ...entry, blockId: target };
   }
   if (!blocks.length) issues.push(issue('empty-document', 1, 'Nenhum bloco de texto ou figura foi identificado.', 'blocking'));
   const document: StructuredDocument = { version: 1, sourceName: analysis.sourceName, sourceHash: analysis.sourceHash, sourceKind: 'pdf',
@@ -96,6 +106,35 @@ export function replaceRegion(document: StructuredDocument, asset: DocumentAsset
 }
 export function removeRegion(document: StructuredDocument, assetId: string): StructuredDocument {
   return rebuildDocument(document, document.assets.filter(asset => asset.id !== assetId));
+}
+
+const INK_SCALE = 2;
+/** Render a scanned page in grayscale and keep only the line geometry of each OCR text region. */
+async function measureInk(page: Awaited<ReturnType<PDFDocumentProxy['getPage']>>, ocr: OcrLayout, signal?: AbortSignal) {
+  const result = new Map<number, SourceLine[]>();
+  const regions = ocr.regions.filter(region => !isVisualRegion(region) && region.text);
+  if (!regions.length) return result;
+  const viewport = page.getViewport({ scale: INK_SCALE });
+  const width = Math.ceil(viewport.width), height = Math.ceil(viewport.height);
+  const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height;
+  try {
+    const context = canvas.getContext('2d', { alpha: false, willReadFrequently: true });
+    if (!context) return result;
+    context.fillStyle = '#fff'; context.fillRect(0, 0, width, height);
+    const task = page.render({ canvas, canvasContext: context, viewport });
+    const abort = () => task.cancel();
+    signal?.addEventListener('abort', abort, { once: true });
+    try { await task.promise; abortIfNeeded(signal); }
+    finally { signal?.removeEventListener('abort', abort); }
+    const rgba = context.getImageData(0, 0, width, height).data, gray = new Uint8Array(width * height);
+    for (let pixel = 0, offset = 0; pixel < gray.length; pixel++, offset += 4) gray[pixel] = (rgba[offset] * 299 + rgba[offset + 1] * 587 + rgba[offset + 2] * 114) / 1000;
+    const raster = { data: gray, width, height, scale: INK_SCALE };
+    for (const region of regions) {
+      const lines = inkLines(raster, region.rect);
+      if (lines.length) result.set(region.index, lines);
+    }
+  } finally { canvas.width = canvas.height = 0; }
+  return result;
 }
 
 async function captureRegion(pdf: PDFDocumentProxy, pageNumber: number, box: SourceRect, kind: AssetKind, id: string, signal?: AbortSignal): Promise<DocumentAsset> {
@@ -222,11 +261,15 @@ export async function analyzePdf(file: File, onProgress: (message: string) => vo
       let nativePage: Awaited<ReturnType<PDFDocumentProxy['getPage']>> | undefined;
       try {
         nativePage = await pdf.getPage(index + 1);
-        pages[index].appearanceSpans = nativeTextSpans(await nativePage.getTextContent(), nativePage.getViewport({ scale: 1 }));
+        const spans = nativeTextSpans(await nativePage.getTextContent(), nativePage.getViewport({ scale: 1 }));
+        pages[index].appearanceSpans = spans;
+        // A scan has no text layer. Measure its printed lines so alignment and indentation survive.
+        if (spans.length < 20) pages[index].inkLines = await measureInk(nativePage, pages[index].ocr!, signal);
       } catch {
         abortIfNeeded(signal);
       } finally { nativePage?.cleanup(); }
     }
+    for (const page of pages) if (page.ocr) page.ocr.regions = groupSideBySideVisuals(page.ocr.regions, page.width);
     const assets: DocumentAsset[] = [];
     for (let index = 0; index < pages.length; index++) for (const region of pages[index].ocr?.regions.filter(isVisualRegion) || []) {
       abortIfNeeded(signal);

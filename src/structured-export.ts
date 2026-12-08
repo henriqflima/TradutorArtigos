@@ -164,7 +164,14 @@ export async function createStructuredDocx(translated: TranslatedDocument, onPro
     const props = `${run.style?.bold ? '<w:b/>' : ''}${run.style?.italic ? '<w:i/>' : ''}${run.style?.superscript ? '<w:vertAlign w:val="superscript"/>' : ''}${block.kind === 'heading' ? `<w:sz w:val="${Math.round(textSize(block) * 2)}"/>` : ''}`;
     return run.text.split(/(\n|\t)/).map(part => `<w:r>${props ? `<w:rPr>${props}</w:rPr>` : ''}${part === '\n' ? '<w:br/>' : part === '\t' ? '<w:tab/>' : `<w:t xml:space="preserve">${xml(part)}</w:t>`}</w:r>`).join('');
   }).join('');
-  const paragraph = (block: DocumentBlock, keep = false) => `<w:p><w:pPr><w:pStyle w:val="${block.kind === 'heading' ? 'Heading1' : block.kind === 'caption' ? 'Caption' : 'Normal'}"/>${keep || block.kind === 'heading' ? '<w:keepNext/>' : ''}<w:widowControl/><w:spacing w:after="${block.kind === 'caption' ? 160 : 140}" w:line="276" w:lineRule="auto"/></w:pPr>${bookmark(block.id, renderRuns(block))}</w:p>`;
+  const layout = (block: DocumentBlock) => {
+    const alignment = block.appearance?.alignment, indent = block.appearance?.firstLineIndent ?? 0;
+    const jc = alignment === 'justify' ? 'both' : alignment === 'center' || alignment === 'right' ? alignment : '';
+    const firstLine = block.kind === 'paragraph' && alignment !== 'center' && alignment !== 'right' && Number.isFinite(indent) && indent > 0
+      ? Math.round(Math.min(indent, 36) * 20) : 0;
+    return `${firstLine ? `<w:ind w:firstLine="${firstLine}"/>` : ''}${jc ? `<w:jc w:val="${jc}"/>` : ''}`;
+  };
+  const paragraph = (block: DocumentBlock, keep = false) => `<w:p><w:pPr><w:pStyle w:val="${block.kind === 'heading' ? 'Heading1' : block.kind === 'caption' ? 'Caption' : 'Normal'}"/>${keep || block.kind === 'heading' ? '<w:keepNext/>' : ''}<w:widowControl/><w:spacing w:after="${block.kind === 'caption' ? 160 : 140}" w:line="276" w:lineRule="auto"/>${layout(block)}</w:pPr>${bookmark(block.id, renderRuns(block))}</w:p>`;
   const body: string[] = [];
   for (const block of translated.document.blocks) {
     abortIfNeeded(signal);

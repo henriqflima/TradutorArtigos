@@ -94,14 +94,54 @@ function scannedAppearance(block: DocumentBlock): BlockAppearance | undefined {
   return { fontSize, lineHeight: fontSize * 1.2, confidence: 'estimated' };
 }
 
-/** Infer style for a whole OCR block without changing any source/translated runs. */
-export function appearanceForBlock(block: DocumentBlock, spans: NativeTextSpan[], pageWidth: number): BlockAppearance | undefined {
+/** One printed line of a source block: baseline (or ink baseline) and horizontal extent, in page points. */
+export type SourceLine = { y: number; left: number; right: number };
+
+/** Classify line spacing, alignment and first-line indent from measured source lines. */
+export function lineGeometryAppearance(block: DocumentBlock, lines: readonly SourceLine[], fontSize: number, pageWidth: number):
+  Pick<BlockAppearance, 'lineHeight' | 'alignment' | 'firstLineIndent'> {
+  const result: Pick<BlockAppearance, 'lineHeight' | 'alignment' | 'firstLineIndent'> = {};
+  if (lines.length > 1) {
+    const steps = lines.slice(1).map((line, index) => line.y - lines[index].y).filter(step => step >= fontSize && step <= fontSize * 1.8);
+    if (steps.length) result.lineHeight = median(steps);
+    const spread = (values: number[]) => Math.max(...values) - Math.min(...values);
+    const left = spread(lines.map(line => line.left)), rightSpread = spread(lines.map(line => line.right));
+    const center = spread(lines.map(line => (line.left + line.right) / 2));
+    const tolerance = Math.max(2, fontSize * .6);
+    const continuation = lines.slice(1), indent = lines[0].left - median(continuation.map(line => line.left));
+    // An indented first line shares the right edge of justified prose. It is not evidence of right alignment.
+    const hasContinuation = (block.fragments?.length || 0) > 1;
+    const prose = block.kind === 'paragraph' && !/^(?:header|footer|page_number|aside_text|code)$/u.test(block.sourceRole || '');
+    const plausibleIndent = indent >= tolerance && indent <= fontSize * 3 && spread(continuation.map(line => line.left)) < tolerance;
+    const indentedProse = prose && (lines.length >= 3 || hasContinuation) && plausibleIndent &&
+      (lines.length >= 3 ? spread(lines.slice(0, -1).map(line => line.right)) < tolerance : rightSpread < tolerance);
+    // Two lines: an indented first line that ends at (or beyond) the second line's right edge is a short prose paragraph.
+    const shortIndentedProse = prose && lines.length === 2 && plausibleIndent && lines[0].right >= lines[1].right - tolerance;
+    if (indentedProse || shortIndentedProse) { result.alignment = 'justify'; result.firstLineIndent = indent; }
+    else if (center < tolerance && left > fontSize) result.alignment = 'center';
+    else if (rightSpread < tolerance && left > fontSize) result.alignment = 'right';
+    else if (left < tolerance) {
+      // Two flush-left lines cannot tell ragged from justified prose; the document's body style decides later.
+      if (lines.length >= 3) result.alignment = spread(lines.slice(0, -1).map(line => line.right)) < tolerance ? 'justify' : 'left';
+      // A measured flush first line is evidence of no indent, unlike a block with a single line.
+      if (prose) result.firstLineIndent = 0;
+    }
+  } else if (block.kind === 'heading' && Number.isFinite(pageWidth) &&
+      Math.abs((block.rect.x + block.rect.width / 2) - pageWidth / 2) < Math.max(6, fontSize * .5) && block.rect.width < pageWidth * .85) {
+    result.alignment = 'center';
+  }
+  return result;
+}
+
+/** Infer style for a whole OCR block without changing any source/translated runs.
+ * `inkLines` are measured from the rendered page when a scan has no native text. */
+export function appearanceForBlock(block: DocumentBlock, spans: NativeTextSpan[], pageWidth: number, inkLines?: readonly SourceLine[]): BlockAppearance | undefined {
   if (!['paragraph', 'heading', 'caption'].includes(block.kind)) return;
   const fragments = block.fragments?.filter(fragment => fragment.page === block.page).map(fragment => fragment.rect) || [];
   const regions = fragments.length ? fragments : [block.rect];
   const inRegion = (span: NativeTextSpan, rect: SourceRect) => overlap(span.rect, rect) / area(span.rect) >= .65;
   const matched = spans.filter(span => inRegion(span, block.rect) || regions.some(rect => inRegion(span, rect)));
-  if (!matched.length) return scannedAppearance(block);
+  if (!matched.length) return inkLines?.length ? scannedLineAppearance(block, inkLines, pageWidth) : scannedAppearance(block);
   const fontSize = weightedMedian(matched);
   const bodySpans = matched.filter(span => span.fontSize >= fontSize * .8 && span.fontSize <= fontSize * 1.2);
   const total = bodySpans.reduce((sum, span) => sum + span.characters, 0);
@@ -115,36 +155,29 @@ export function appearanceForBlock(block: DocumentBlock, spans: NativeTextSpan[]
   // A merged paragraph can cross columns. Estimate line geometry within its most informative fragment.
   const alignmentSpans = regions.map(rect => bodySpans.filter(span => inRegion(span, rect))).reduce<NativeTextSpan[]>((best, candidate) =>
     candidate.reduce((count, span) => count + span.characters, 0) > best.reduce((count, span) => count + span.characters, 0) ? candidate : best, []);
-  const lines: { y: number; left: number; right: number }[] = [];
+  const lines: SourceLine[] = [];
   for (const span of [...alignmentSpans].sort((a, b) => a.baselineY - b.baselineY)) {
     const previous = lines.at(-1);
     if (previous && Math.abs(previous.y - span.baselineY) < Math.max(1, fontSize * .2)) {
       previous.left = Math.min(previous.left, span.rect.x); previous.right = Math.max(previous.right, right(span.rect));
     } else lines.push({ y: span.baselineY, left: span.rect.x, right: right(span.rect) });
   }
-  if (lines.length > 1) {
-    const steps = lines.slice(1).map((line, index) => line.y - lines[index].y).filter(step => step >= fontSize && step <= fontSize * 1.8);
-    if (steps.length) appearance.lineHeight = median(steps);
-    const spread = (values: number[]) => Math.max(...values) - Math.min(...values);
-    const left = spread(lines.map(line => line.left)), rightSpread = spread(lines.map(line => line.right));
-    const center = spread(lines.map(line => (line.left + line.right) / 2));
-    const tolerance = Math.max(2, fontSize * .6);
-    const continuation = lines.slice(1), indent = lines[0].left - median(continuation.map(line => line.left));
-    // An indented first line shares the right edge of justified prose. It is not evidence of right alignment.
-    const hasContinuation = (block.fragments?.length || 0) > 1;
-    const indentedProse = block.kind === 'paragraph' && (lines.length >= 3 || hasContinuation) &&
-      !/^(?:header|footer|page_number|aside_text|code)$/u.test(block.sourceRole || '') &&
-      indent >= tolerance && indent <= fontSize * 3 && spread(continuation.map(line => line.left)) < tolerance &&
-      (lines.length >= 3 ? spread(lines.slice(0, -1).map(line => line.right)) : rightSpread) < tolerance;
-    if (indentedProse) appearance.alignment = 'justify';
-    else if (center < tolerance && left > fontSize) appearance.alignment = 'center';
-    else if (rightSpread < tolerance && left > fontSize) appearance.alignment = 'right';
-    else if (left < tolerance) {
-      appearance.alignment = lines.length >= 3 && spread(lines.slice(0, -1).map(line => line.right)) < tolerance ? 'justify' : 'left';
-    }
-  } else if (block.kind === 'heading' && Number.isFinite(pageWidth) &&
-      Math.abs((block.rect.x + block.rect.width / 2) - pageWidth / 2) < Math.max(6, fontSize * .5) && block.rect.width < pageWidth * .85) {
-    appearance.alignment = 'center';
+  return { ...appearance, ...lineGeometryAppearance(block, lines, fontSize, pageWidth) };
+}
+
+/** A scan has no font metrics: type size follows the measured line pitch, alignment the measured ink. */
+function scannedLineAppearance(block: DocumentBlock, lines: readonly SourceLine[], pageWidth: number): BlockAppearance | undefined {
+  const estimate = scannedAppearance(block);
+  const pitches = lines.slice(1).map((line, index) => line.y - lines[index].y).filter(step => step > 0);
+  const maxSize = block.kind === 'heading' ? 44 : block.kind === 'caption' ? 16 : 24;
+  const measured = pitches.length ? median(pitches) / 1.2 : undefined;
+  const fontSize = measured !== undefined && measured >= 7 && measured <= maxSize ? measured : estimate?.fontSize;
+  if (fontSize === undefined) {
+    // Without a size estimate, keep only the horizontal evidence that does not depend on it.
+    const geometry = lineGeometryAppearance(block, lines, 10, pageWidth);
+    return geometry.alignment || geometry.firstLineIndent !== undefined ? { ...geometry, confidence: 'estimated' } : undefined;
   }
-  return appearance;
+  const geometry = lineGeometryAppearance(block, lines, fontSize, pageWidth);
+  return { fontSize, lineHeight: geometry.lineHeight ?? fontSize * 1.2, confidence: 'estimated',
+    ...(geometry.alignment ? { alignment: geometry.alignment } : {}), ...(geometry.firstLineIndent !== undefined ? { firstLineIndent: geometry.firstLineIndent } : {}) };
 }

@@ -7,6 +7,8 @@ export type BlockAppearance = {
   fontFamily?: 'serif' | 'sans-serif' | 'monospace';
   lineHeight?: number;
   alignment?: 'left' | 'center' | 'right' | 'justify';
+  /** Indentation of the first line of each paragraph, in points. */
+  firstLineIndent?: number;
   bold?: boolean;
   italic?: boolean;
   confidence?: 'native' | 'estimated';
